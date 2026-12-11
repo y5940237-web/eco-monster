@@ -13,7 +13,7 @@ export const ELEMENTS: Record<Element, { label: string; tagline: string; names: 
   water: { label: "Water", tagline: "Calm and clever", names: ["Tide Egg", "Ripple", "Torrentail", "Azure Dragon"] },
   electric: { label: "Electric", tagline: "Fast and fearless", names: ["Spark Egg", "Zapcub", "Voltstripe", "Thundertiger"] },
   grass: { label: "Grass", tagline: "Strong and steady", names: ["Seed Egg", "Sproutle", "Mossback", "Elderoak"] },
-  hydra: { label: "Hydra", tagline: "The secret guardian", names: ["Prism Egg", "Hydrapup", "Twinfang", "Elemental Hydra"] },
+  hydra: { label: "Hydra", tagline: "The secret guardian", names: ["Prism Egg", "Prismling", "Stormscale", "Tetrarch"] },
 };
 
 // ---------- small helpers ----------

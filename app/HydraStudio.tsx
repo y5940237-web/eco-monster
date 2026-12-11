@@ -1,12 +1,11 @@
 "use client";
 import { useState } from "react";
 import { Monster } from "./Monster";
-import { HydraLook, PALETTES, PART_LABELS, PART_NAMES, PartKey, clampLook } from "./hydraArt";
+import { HydraLook, PALETTES, PART_LABELS, PART_NAMES, PartKey, clampEgg } from "./hydraArt";
 
 const KEYS = Object.keys(PART_NAMES) as PartKey[];
 
-// Design screen for the hydra. The preview shows the hatchling, so how many heads it
-// grows later stays a surprise. Every choice carries through all of its forms.
+// Design screen for the hydra EGG. What hatches from it stays a secret.
 export default function HydraStudio({
   initial,
   onSave,
@@ -16,7 +15,7 @@ export default function HydraStudio({
   onSave: (look: HydraLook) => Promise<boolean>;
   onCancel?: () => void;
 }) {
-  const [look, setLook] = useState<HydraLook>(clampLook(initial));
+  const [look, setLook] = useState<HydraLook>(clampEgg(initial));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
 
@@ -24,7 +23,7 @@ export default function HydraStudio({
 
   function surprise() {
     const r = (n: number) => Math.floor(Math.random() * n);
-    setLook({ body: r(4), head: r(4), legs: r(4), arms: r(4), wings: r(4), bodyColor: r(8), wingColor: r(8) });
+    setLook({ shell: r(4), crown: r(4), base: r(4), gem: r(4), color1: r(8), color2: r(8) });
   }
 
   async function save() {
@@ -38,12 +37,12 @@ export default function HydraStudio({
   return (
     <main className="wrap">
       <header>
-        <h1>Design your Hydra</h1>
-        <p>Mix the parts and colors. Your design stays with it through every form.</p>
+        <h1>Design your Hydra egg</h1>
+        <p>Choose how the egg looks. What hatches from it is a secret, and you can only change the egg before it hatches.</p>
       </header>
 
       <section className="monster studio-preview">
-        <Monster element="hydra" stage={1} look={look} size={230} />
+        <Monster element="hydra" stage={0} look={look} size={230} />
         <button className="btn alt" onClick={surprise}>Surprise me</button>
       </section>
 
@@ -53,7 +52,7 @@ export default function HydraStudio({
           <div className="opts">
             {PART_NAMES[key].map((name, i) => (
               <button key={name} className={`opt ${look[key] === i ? "on" : ""}`} aria-pressed={look[key] === i} onClick={() => set({ [key]: i })}>
-                <Monster element="hydra" stage={1} look={{ ...look, [key]: i }} size={64} />
+                <Monster element="hydra" stage={0} look={{ ...look, [key]: i }} size={64} />
                 <small>{name}</small>
               </button>
             ))}
@@ -61,7 +60,7 @@ export default function HydraStudio({
         </section>
       ))}
 
-      {([["bodyColor", "Body color"], ["wingColor", "Wing color"]] as const).map(([key, label]) => (
+      {([["color1", "Shell color"], ["color2", "Pattern color"]] as const).map(([key, label]) => (
         <section className="studio-row" key={key}>
           <h3>{label}</h3>
           <div className="swatches">
@@ -74,7 +73,7 @@ export default function HydraStudio({
       ))}
 
       <div className="choose-actions">
-        <button className="btn" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save design"}</button>
+        <button className="btn" disabled={busy} onClick={save}>{busy ? "Saving…" : "Save egg"}</button>
         {err && <p className="muted" role="status">{err}</p>}
         {onCancel && <button className="link" onClick={onCancel}>Cancel</button>}
       </div>

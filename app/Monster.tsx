@@ -1,19 +1,24 @@
 "use client";
 import { useState } from "react";
 import { ART, ELEMENT_LIST, ELEMENTS, Element } from "./monsterArt";
-import { HydraLook, LOCKED_EGG, hydraSvg } from "./hydraArt";
+import { HydraLook, LOCKED_EGG, hydraName, hydraSvg } from "./hydraArt";
+
+// The monster's name at this stage. Hydras get a name made from their design.
+export function monsterName(element: Element, stage: number, look?: HydraLook | null, golden = false): string {
+  return element === "hydra" ? hydraName(look, stage, golden) : ELEMENTS[element].names[stage];
+}
 
 // Draws one monster. stage: 0 = egg, 1 = baby, 2 = evolved, 3 = final form.
 // The hydra also needs its customised look.
-export function Monster({ element, stage, size = 180, look }: { element: Element; stage: number; size?: number; look?: HydraLook | null }) {
-  const art = element === "hydra" ? hydraSvg(look, stage) : ART[element][stage];
+export function Monster({ element, stage, size = 180, look, golden = false }: { element: Element; stage: number; size?: number; look?: HydraLook | null; golden?: boolean }) {
+  const art = element === "hydra" ? hydraSvg(look, stage, golden) : ART[element][stage];
   return (
     <svg
       viewBox="0 0 200 200"
       width={size}
       height={size}
       role="img"
-      aria-label={ELEMENTS[element].names[stage]}
+      aria-label={monsterName(element, stage, look, golden)}
       dangerouslySetInnerHTML={{ __html: `<ellipse cx="100" cy="186" rx="54" ry="6" fill="#000" opacity=".25"/>${art}` }}
     />
   );
@@ -30,7 +35,7 @@ export function ChooseMonster({
 }: {
   onPick: (e: Element) => Promise<boolean>;
   onCancel?: () => void;
-  guardians?: { element: Element; look: HydraLook | null }[]; // monsters already fully grown, shown at the side
+  guardians?: { element: Element; look: HydraLook | null; golden?: boolean }[]; // monsters already fully grown, shown at the side
   heading?: string;
   intro?: string;
 }) {
@@ -118,8 +123,8 @@ export function ChooseMonster({
         <div className="side-grid">
           {guardians.map((g, i) => (
             <div key={i} className={g.element === "hydra" ? "gold" : ""}>
-              <Monster element={g.element} stage={3} look={g.look} size={84} />
-              <small>{ELEMENTS[g.element].names[3]}</small>
+              <Monster element={g.element} stage={3} look={g.look} golden={g.golden} size={84} />
+              <small>{monsterName(g.element, 3, g.look, g.golden)}</small>
             </div>
           ))}
         </div>

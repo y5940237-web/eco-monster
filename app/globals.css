@@ -93,13 +93,100 @@ summary { cursor: pointer; margin-bottom: 8px; }
 .routebox h4 { margin: 0 0 4px; }
 .routebox p { margin: 0 0 10px; }
 .routebox .btn.alt { background: transparent; color: #fff; border-color: #7fe09a; }
-/* Login */
-.auth-loading { text-align: center; padding: 48px 16px; }
-.auth { background: #fff; border-radius: 24px; padding: 24px 20px; display: flex; flex-direction: column; gap: 12px; max-width: 420px; margin: 0 auto; text-align: center; }
-.auth h2 { margin: 0; }
-.auth-egg { font-size: 4rem; animation: bob 2.4s ease-in-out infinite; }
-.auth input { font: inherit; padding: 12px; border: 2px solid #cfe5d6; border-radius: 12px; }
+
+/* Monster art and element picker */
+.face svg { display: block; margin: 0 auto; }
+.path li svg { display: block; }
+.choices { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 8px 0 16px; }
+@media (min-width: 640px) { .choices { grid-template-columns: repeat(4, 1fr); } }
+.choice { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 14px 8px; font: inherit; color: var(--forest); background: #fff; border: 3px solid transparent; border-radius: 20px; cursor: pointer; }
+.choice:hover { border-color: var(--leaf); }
+.choice.on { border-color: var(--forest); background: #e3f5e8; }
+.choice small { color: #52705f; }
+.evo { display: flex; justify-content: space-around; background: var(--forest); color: #fff; border-radius: 20px; padding: 14px 6px; margin-bottom: 16px; }
+.evo div { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: .75rem; }
+.choose-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.choose-actions .btn { min-width: 220px; }
+
+/* Mystery evolutions, grown banner, guardian hall */
+.mystery { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: #1f5a44; color: #7fd6a0; font-weight: 700; font-size: 1.2rem; }
+.mystery.big { width: 72px; height: 72px; font-size: 1.8rem; background: #1f5a44; }
+.path li span.mystery { font-size: 1.2rem; }
+.grown { background: linear-gradient(135deg, #fff3b0, #d8f36a); border-radius: 20px; padding: 16px; margin: 16px 0; text-align: center; }
+.grown h3 { margin: 0 0 4px; }
+.grown p { margin: 0 0 10px; color: var(--forest); }
+.hall { background: #fff; border-radius: 20px; padding: 16px; margin-bottom: 16px; }
+.hall-row { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+.hall-row div { display: flex; flex-direction: column; align-items: center; text-align: center; font-size: .75rem; color: #3c5a4a; }
+
+/* Secret hydra egg and design studio */
+.choice.secret { grid-column: 1 / -1; background: linear-gradient(135deg, #fff8d6, #ffe9a8); border-color: #f2c94c; }
+.choice.secret:disabled { background: #e6e9ee; border-color: transparent; cursor: default; }
+.secret-note { text-align: center; margin: -4px 0 12px; }
+.monster .link, .monster .btn.alt { color: #b7dcc6; }
+.monster .btn.alt { border-color: #7fe09a; }
+.studio-preview { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 16px; }
+.studio-row { background: #fff; border-radius: 20px; padding: 12px 14px; margin-bottom: 12px; }
+.studio-row h3 { margin: 0 0 8px; }
+.opts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.opt { display: flex; flex-direction: column; align-items: center; font: inherit; color: var(--forest); background: #f2faf4; border: 3px solid transparent; border-radius: 14px; padding: 6px 2px; cursor: pointer; }
+.opt:hover { border-color: var(--leaf); }
+.opt.on { border-color: var(--forest); background: #e3f5e8; }
+.opt small { font-size: .72rem; }
+.swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.swatch { width: 38px; height: 38px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 0 0 2px #cfe5d6; cursor: pointer; }
+.swatch.on { box-shadow: 0 0 0 3px var(--forest); }
+.hall-row .gold { background: linear-gradient(135deg, #fff8d6, #ffe08a); border: 2px solid #f2c94c; border-radius: 16px; padding: 6px 10px; }
+
 /* Fonts for the egg names and descriptions */
 .choice b { font-family: var(--font-display), system-ui, sans-serif; font-weight: 400; font-size: 1.2rem; letter-spacing: .5px; }
 .choice small, .choice .tag, .evo small, .secret-note { font-family: var(--font-body), system-ui, sans-serif; font-weight: 600; }
 .choice small { font-size: .85rem; }
+
+/* Guardians shown beside the egg picker */
+.pick-page { display: flex; flex-direction: column; }
+.guardian-side { background: #fff; border-radius: 20px; padding: 16px; width: calc(100% - 32px); max-width: 688px; margin: 0 auto 48px; }
+.guardian-side h3 { margin: 0 0 10px; font-family: var(--font-display), system-ui, sans-serif; font-weight: 400; }
+.side-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 10px; justify-items: center; text-align: center; }
+.side-grid div { display: flex; flex-direction: column; align-items: center; padding: 4px 6px; }
+.side-grid small { font-family: var(--font-body), system-ui, sans-serif; font-weight: 600; font-size: .78rem; color: #3c5a4a; }
+.side-grid .gold { background: linear-gradient(135deg, #fff8d6, #ffe08a); border: 2px solid #f2c94c; border-radius: 16px; }
+@media (min-width: 1040px) {
+  .pick-page { flex-direction: row; justify-content: center; align-items: flex-start; gap: 24px; padding: 0 16px; }
+  .pick-page .wrap { margin: 0; flex: 0 1 720px; padding-left: 0; padding-right: 0; }
+  .guardian-side { position: sticky; top: 24px; margin: 24px 0 0; width: 260px; flex: 0 0 260px; max-height: calc(100vh - 48px); overflow-y: auto; }
+}
+
+/* Reacting monster, toast, streak */
+.face-wrap { position: relative; display: flex; flex-direction: column; align-items: center; }
+.face-btn { cursor: pointer; border-radius: 24px; }
+.face-btn.hop { animation: hop .55s ease-out; }
+@keyframes hop { 30% { transform: translateY(-18px) scale(1.06); } 60% { transform: translateY(0) scale(.97); } }
+.face.sleepy svg { filter: saturate(.55) brightness(.9); }
+.bubble { position: absolute; top: -6px; z-index: 2; background: #fff; color: var(--forest); font-weight: 600; font-size: .9rem; padding: 6px 12px; border-radius: 14px; max-width: 240px; text-align: center; animation: pop .25s ease-out; }
+.bubble::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 12px; height: 12px; background: #fff; transform: translateX(-50%) rotate(45deg); }
+.bubble.zzz { background: #dfe9f5; }
+.bubble.zzz::after { background: #dfe9f5; }
+@keyframes pop { from { opacity: 0; transform: scale(.8); } }
+.face-wrap .face { margin-top: 30px; }
+.toast { position: sticky; top: 12px; z-index: 20; background: var(--forest); color: #fff; padding: 10px 14px; border-radius: 14px; margin-bottom: 12px; font-weight: 600; box-shadow: 0 6px 18px #0004; cursor: pointer; }
+.streak { margin: 6px 0 0; font-weight: 700; color: #c2570a; }
+
+/* Daily quests, buddy card, badges, buddy corner */
+.daily, .badges, .buddy-card { background: #fff; border-radius: 20px; padding: 16px; margin: 16px 0; }
+.daily h3, .badges h3, .buddy-card h3 { margin: 0 0 4px; }
+.quest { margin: 10px 0; }
+.quest-top { display: flex; justify-content: space-between; gap: 8px; }
+.quest-top b { color: #2a8a49; white-space: nowrap; }
+.qbar { height: 10px; background: #e3f0e7; border-radius: 99px; overflow: hidden; margin: 6px 0 2px; }
+.qbar > div { height: 100%; background: linear-gradient(90deg, var(--leaf), var(--lime)); border-radius: 99px; transition: width .5s; }
+.buddy-card { display: flex; align-items: center; gap: 14px; }
+.buddy-card p { margin: 0 0 8px; }
+.badge-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.badge { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 10px 6px; border-radius: 14px; background: #eef1ee; color: #6b7a70; }
+.badge.got { background: linear-gradient(135deg, #fff8d6, #ffe9a8); color: var(--forest); }
+.badge-icon { font-size: 1.8rem; }
+.badge small { font-size: .72rem; }
+.buddy-heading { margin: 16px 0 8px; }
+.buddy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+@media (prefers-reduced-motion: reduce) { .face-btn.hop, .bubble { animation: none; } }

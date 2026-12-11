@@ -3,8 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import AuthGate from "./AuthGate";
 import Hotspots from "./Hotspots";
 import HydraStudio from "./HydraStudio";
-import { HydraLook } from "./hydraArt";
-import { Monster, ChooseMonster } from "./Monster";
+import { HydraLook, isEggLook } from "./hydraArt";
+import BuddyCorner, { BuddyCard } from "./BuddyCorner";
+import { BadgeShelf, DailyPanel } from "./EngagePanels";
+import { BADGES, QUESTS, XpResult, DailyStatus, buddyBoost, buddyLevel } from "./Engage";
+import { Monster, ChooseMonster, monsterName } from "./Monster";
 import { ELEMENTS, Element } from "./monsterArt";
 import { distanceM } from "./lib/geo";
 import { supabase } from "./lib/supabase";
@@ -12,6 +15,7 @@ import { supabase } from "./lib/supabase";
 type Stage = { name: string; at: number; note: string };
 type LogEntry = { id: number; text: string; points: number };
 type Kind = "litter" | "refund";
+type Guardian = { id: number; element: Element; look: HydraLook | null; golden: boolean; buddyXp: number };
 
 // XP needed to reach each stage
 const STAGES: Stage[] = [
@@ -24,6 +28,8 @@ const STAGES: Stage[] = [
 const XP = { litter: 20, refundPerDollar: 100, stepsPer: 1000, stepXp: 10 };
 const MAX_MANUAL_STEPS = 30000; // 300 XP, well under the database limit
 const STEP_LENGTH_M = 0.75; // average walking step, in metres
+const MAX_ACCURACY_M = 50; // ignore GPS readings less precise than this
+const MIN_MOVE_M = 5; // ignore tiny movements (GPS wobble while standing still)
 
 // The secret Hydra needs double the XP of a normal monster
 const HYDRA_AT = [0, 300, 1200, 3000];
@@ -142,15 +148,26 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
   const [notice, setNotice] = useState<string>(""); // message after the AI checks a photo
   const [element, setElement] = useState<Element | null | undefined>(undefined); // undefined = still loading
   const [startXp, setStartXp] = useState<number>(0); // total XP when the current egg was chosen
-  const [guardians, setGuardians] = useState<{ element: Element; look: HydraLook | null }[]>([]); // finished monsters
+  const [guardians, setGuardians] = useState<Guardian[]>([]); // finished monsters
   const [hydraLook, setHydraLook] = useState<HydraLook | null>(null); // the current hydra's design
   const [customizing, setCustomizing] = useState<boolean>(false);
   const [picking, setPicking] = useState<boolean>(false); // choosing the next egg
+  const [golden, setGolden] = useState<boolean>(false); // 1 in 100 hydras turn golden, only revealed at the final form
+  const [goldenChecked, setGoldenChecked] = useState<boolean>(false);
+  const [status, setStatus] = useState<DailyStatus | null>(null); // streak and today's quest progress
+  const [badges, setBadges] = useState<string[]>([]);
+  const [buddyKind, setBuddyKind] = useState<"current" | "guardian" | null>(null);
+  const [buddyGuardianId, setBuddyGuardianId] = useState<number | null>(null);
+  const [currentBuddyXp, setCurrentBuddyXp] = useState<number>(0);
+  const [buddyOpen, setBuddyOpen] = useState<boolean>(false);
+  const [toast, setToast] = useState<string>(""); // quest, badge and buddy level-up messages
+  const [reaction, setReaction] = useState<{ text: string; key: number } | null>(null); // the monster's speech bubble
 
   // GPS walk tracking
   const [tracking, setTracking] = useState<boolean>(false);
   const [sessionM, setSessionM] = useState<number>(0);
   const [geoMsg, setGeoMsg] = useState<string>("");
+  const [gpsAcc, setGpsAcc] = useState<number | null>(null); // how precise the latest GPS reading is, in metres
   const watchId = useRef<number | null>(null);
   const lastPoint = useRef<{ lat: number; lng: number; t: number } | null>(null);
   const spareSteps = useRef<number>(0); // steps not yet turned into whole XP
@@ -161,6 +178,7 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
   // Load XP, monster element and recent activity from Supabase
   useEffect(() => {
     (async () => {
+      try {
       const { data: p, error: pErr } = await supabase
         .from("profiles").select("xp, element, monster_start_xp, hydra_look").eq("id", userId).maybeSingle();
       if (pErr) {
@@ -173,29 +191,92 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
         .eq("user_id", userId).order("created_at", { ascending: false }).limit(8);
       if (aErr) console.error("load activity:", aErr.message, aErr.code);
 
-      const { data: g } = await supabase
-        .from("guardians").select("element, look").eq("user_id", userId).order("completed_at", { ascending: true });
-
       setXp(p?.xp ?? 0);
       setStartXp(p?.monster_start_xp ?? 0);
-      setGuardians((g ?? []).map((r) => ({ element: r.element as Element, look: (r.look as HydraLook | null) ?? null })));
-      setHydraLook((p?.hydra_look as HydraLook | null) ?? null);
+      await reloadCollection();
+      const hl = p?.hydra_look;
+      setHydraLook(isEggLook(hl) ? hl : null);
       setElement((p?.element as Element | null) ?? null);
       setLog((a ?? []).map((r) => ({ id: r.id, text: r.label, points: r.points })));
+      } catch (e) {
+        console.error("load game:", e);
+        setNotice("Couldn't load your game. Please refresh.");
+      }
     })();
   }, [userId]);
 
+  // Guardians, buddy, badges and today's quests
+  async function reloadCollection() {
+    const { data: p } = await supabase.from("profiles").select("buddy_kind, buddy_guardian_id, current_buddy_xp").eq("id", userId).maybeSingle();
+    const { data: g } = await supabase
+      .from("guardians").select("id, element, look, golden, buddy_xp").eq("user_id", userId).order("completed_at", { ascending: true });
+    const { data: b } = await supabase.from("badges").select("badge").eq("user_id", userId);
+    const { data: st } = await supabase.rpc("daily_status");
+    setBuddyKind((p?.buddy_kind as "current" | "guardian" | null) ?? null);
+    setBuddyGuardianId((p?.buddy_guardian_id as number | null) ?? null);
+    setCurrentBuddyXp(p?.current_buddy_xp ?? 0);
+    setGuardians((g ?? []).map((r) => ({ id: r.id as number, element: r.element as Element, look: (r.look as HydraLook | null) ?? null, golden: !!r.golden, buddyXp: r.buddy_xp ?? 0 })));
+    setBadges((b ?? []).map((r) => r.badge as string));
+    setStatus((st as DailyStatus | null) ?? null);
+  }
+
+  // The monster says something and hops
+  function react(kind: "happy" | "tap" | "levelup") {
+    const lines = {
+      happy: ["Yum! Thanks!", "I feel stronger!", "More please!", "You're the best!", "Eco power!"],
+      tap: ["Hehe, that tickles!", "Hi there!", "Let's clean something!", "Boop!"],
+      levelup: ["Buddy level up!!", "We're getting stronger together!"],
+    }[kind];
+    setReaction({ text: lines[Math.floor(Math.random() * lines.length)], key: Date.now() });
+  }
+
+  // Update everything after the server awards XP. alreadyCounted = XP we already showed (live GPS steps)
+  function applyResult(res: XpResult, alreadyCounted = 0) {
+    setXp((x) => x + res.awarded + res.bonus - alreadyCounted);
+    setStatus(res.status);
+    if (res.buddy_xp !== null) {
+      if (buddyKind === "current") setCurrentBuddyXp(res.buddy_xp);
+      else if (buddyKind === "guardian") setGuardians((g) => g.map((x) => (x.id === buddyGuardianId ? { ...x, buddyXp: res.buddy_xp as number } : x)));
+    }
+    if (res.new_badges.length) setBadges((b) => [...b, ...res.new_badges.filter((id) => !b.includes(id))]);
+    const bits: string[] = [];
+    if (res.leveled_up && res.buddy_level) bits.push(`Buddy level ${res.buddy_level}! Now ×${buddyBoost(res.buddy_level).toFixed(1)} XP`);
+    res.new_quests.forEach((id) => {
+      const q = QUESTS.find((x) => x.id === id);
+      bits.push(q ? `Quest done: ${q.label} (+${q.reward} XP)` : "Daily bonus! All quests done");
+    });
+    res.new_badges.forEach((id) => {
+      const bd = BADGES.find((x) => x.id === id);
+      if (bd) bits.push(`New badge: ${bd.icon} ${bd.name}`);
+    });
+    if (bits.length) setToast(bits.join(" · "));
+    react(res.leveled_up ? "levelup" : "happy");
+  }
+
   // Save to Supabase first, then update the screen
-  async function earn(points: number, text: string) {
+  async function earn(points: number, text: string, kind: string, qty: number) {
     if (points < 1) return;
-    const { error } = await supabase.rpc("add_xp", { p_points: points, p_label: text });
-    if (error) {
-      console.error("add_xp:", error.message, error.code);
+    const { data, error } = await supabase.rpc("add_xp", { p_points: points, p_label: text, p_kind: kind, p_qty: qty });
+    if (error || !data) {
+      console.error("add_xp:", error?.message, error?.code);
       setNotice("Couldn't save your XP. Please try again.");
       return;
     }
-    setXp((x) => x + points);
-    setLog((l) => [{ text, points, id: Date.now() }, ...l].slice(0, 8));
+    const res = data as XpResult;
+    setLog((l) => [{ text, points: res.awarded, id: Date.now() }, ...l].slice(0, 8));
+    applyResult(res);
+  }
+
+  async function pickBuddy(kind: "current" | "guardian", guardianId: number | null): Promise<boolean> {
+    const { error } = await supabase.rpc("set_buddy", { p_kind: kind, p_guardian_id: guardianId });
+    if (error) {
+      console.error("set_buddy:", error.message);
+      return false;
+    }
+    setBuddyKind(kind);
+    setBuddyGuardianId(guardianId);
+    reloadCollection(); // refreshes badges too
+    return true;
   }
 
   async function pickElement(el: Element): Promise<boolean> {
@@ -215,11 +296,13 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
       console.error("hatch_new_egg:", error.message);
       return false;
     }
-    if (element) setGuardians((g) => [...g, { element, look: hydraLook }]);
     setStartXp(data as number);
     setHydraLook(null);
+    setGolden(false);
+    setGoldenChecked(false);
     setElement(el);
     setPicking(false);
+    await reloadCollection(); // the finished monster (and your buddy) moves into the hall
     return true;
   }
 
@@ -245,7 +328,11 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
         body: JSON.stringify({ kind, image }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      if (!res.ok) {
+        console.warn("analyze failed:", data.detail ?? data.error);
+        setNotice(data.error ?? "Couldn't check the photo. Please try again.");
+        return;
+      }
 
       // The AI said no, so no XP
       if (!data.accepted) {
@@ -254,13 +341,25 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
       }
 
       if (kind === "litter") {
-        const count = Math.min(Math.max(Number(data.count) || 1, 1), 10); // 1 to 10, stops cheating
-        await earn(count * XP.litter, `Spotted ${count} × ${data.type ?? "litter"}`);
-        setNotice(`✅ ${data.reason}`);
+        // The AI lists each kind of litter with a count, e.g. 1× plastic bottle, 3× cigarette butt
+        const items: { type: string; count: number }[] = (Array.isArray(data.items) ? data.items : [])
+          .map((i: { type?: unknown; count?: unknown }) => ({
+            type: String(i.type ?? "litter").slice(0, 30),
+            count: Math.min(Math.max(Math.round(Number(i.count)) || 0, 0), 20),
+          }))
+          .filter((i: { count: number }) => i.count > 0);
+        const total = Math.min(items.reduce((n, i) => n + i.count, 0), 10); // at most 10 items per photo, stops cheating
+        if (total < 1) {
+          setNotice("🚫 Not accepted: I couldn't spot any litter.");
+          return;
+        }
+        const summary = items.map((i) => `${i.count}× ${i.type}`).join(", ");
+        await earn(total * XP.litter, `Spotted ${summary}`.slice(0, 100), "litter", total);
+        setNotice(`✅ Found ${summary}. ${data.reason ?? ""}`);
       }
       if (kind === "refund") {
         const amount = Math.min(Math.max(Number(data.amount) || 0, 0), 20); // cap unrealistic amounts
-        await earn(Math.round(amount * XP.refundPerDollar), `Recycled, refund $${amount.toFixed(2)}`);
+        await earn(Math.round(amount * XP.refundPerDollar), `Recycled, refund $${amount.toFixed(2)}`, "refund", 1);
         setNotice(`✅ ${data.reason}`);
       }
     } catch (err) {
@@ -284,21 +383,23 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
       return;
     }
     setNotice("");
-    earn(gained, `Walked ${n.toLocaleString()} steps`);
+    earn(gained, `Walked ${n.toLocaleString()} steps`, "walk", n);
     setSteps("");
   }
 
   function onPosition(pos: GeolocationPosition) {
     const { latitude: lat, longitude: lng, accuracy } = pos.coords;
     const t = pos.timestamp;
-    if (accuracy > 30) return; // weak GPS signal, ignore
+    setGpsAcc(Math.round(accuracy));
+    if (accuracy > MAX_ACCURACY_M) return; // weak GPS signal, ignore
+    setGeoMsg("");
     const prev = lastPoint.current;
     if (!prev) {
       lastPoint.current = { lat, lng, t };
       return;
     }
     const d = distanceM(prev, { lat, lng });
-    if (d < Math.max(5, accuracy / 2)) return; // GPS jitter while standing still
+    if (d < Math.max(MIN_MOVE_M, accuracy * 0.4)) return; // GPS jitter while standing still
     const seconds = (t - prev.t) / 1000;
     lastPoint.current = { lat, lng, t };
     if (seconds <= 0 || d / seconds > 3.5) return; // too fast to be walking (bus, car)
@@ -317,12 +418,13 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
   }
 
   function onGeoError(err: GeolocationPositionError) {
-    setGeoMsg(
-      err.code === err.PERMISSION_DENIED
-        ? "Location is blocked. Allow location access in your browser settings and try again."
-        : "Can't find your location. Go outside or check that GPS is on."
-    );
-    stopTracking();
+    if (err.code === err.PERMISSION_DENIED) {
+      setGeoMsg("Location is blocked. Allow location access in your browser settings and try again.");
+      stopTracking();
+    } else {
+      // a slow or lost signal is not fatal, so keep watching
+      setGeoMsg("Waiting for a GPS signal. Go outside or check that location is on.");
+    }
   }
 
   async function startTracking() {
@@ -331,6 +433,7 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
       return;
     }
     setGeoMsg("");
+    setGpsAcc(null);
     setSessionM(0);
     lastPoint.current = null;
     spareSteps.current = 0;
@@ -358,10 +461,16 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
 
     const gainedXp = sessionXp.current;
     if (gainedXp > 0) {
-      const text = `Walked ${Math.round(sessionSteps.current).toLocaleString()} steps (GPS)`;
-      setLog((l) => [{ text, points: gainedXp, id: Date.now() }, ...l].slice(0, 8));
-      supabase.rpc("add_xp", { p_points: gainedXp, p_label: text }).then(({ error }) => {
-        if (error) console.error("add_xp:", error.message, error.code);
+      const walkedSteps = Math.round(sessionSteps.current);
+      const text = `Walked ${walkedSteps.toLocaleString()} steps (GPS)`;
+      supabase.rpc("add_xp", { p_points: gainedXp, p_label: text, p_kind: "walk", p_qty: walkedSteps }).then(({ data, error }) => {
+        if (error || !data) {
+          console.error("add_xp:", error?.message, error?.code);
+          return;
+        }
+        const res = data as XpResult;
+        setLog((l) => [{ text, points: res.awarded, id: Date.now() }, ...l].slice(0, 8));
+        applyResult(res, gainedXp); // the base XP was already shown live while walking
       });
     }
     sessionXp.current = 0;
@@ -377,44 +486,110 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
   const next: Stage | undefined = stages[stage + 1];
   const pct = next ? ((progress - stages[stage].at) / (next.at - stages[stage].at)) * 100 : 100;
 
+  // The server only tells us if the hydra is golden once it has reached its final form
+  useEffect(() => {
+    if (element !== "hydra" || stage !== 3 || goldenChecked) return;
+    supabase.rpc("reveal_golden").then(({ data, error }) => {
+      if (error) {
+        console.error("reveal_golden:", error.message);
+        return;
+      }
+      if (data?.ready) {
+        setGolden(!!data.golden);
+        setGoldenChecked(true);
+      }
+    });
+  }, [element, stage, xp, goldenChecked]);
+
+  // Messages fade away by themselves
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(""), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+  useEffect(() => {
+    if (!reaction) return;
+    const t = setTimeout(() => setReaction(null), 3200);
+    return () => clearTimeout(t);
+  }, [reaction]);
+
+  // Buddy numbers
+  const buddyXp = buddyKind === "current" ? currentBuddyXp : buddyKind === "guardian" ? (guardians.find((g) => g.id === buddyGuardianId)?.buddyXp ?? 0) : 0;
+  const bLevel = buddyKind ? buddyLevel(buddyXp) : 0;
+  const boost = buddyKind ? buddyBoost(bLevel) : 1;
+
   // Still loading, or the player has not picked an element yet
   if (element === undefined) return <p className="muted auth-loading">{notice || "Loading…"}</p>;
   if (element === null) return <ChooseMonster onPick={pickElement} />;
   if (element === "hydra" && (hydraLook === null || customizing))
     return <HydraStudio initial={hydraLook} onSave={saveLook} onCancel={hydraLook ? () => setCustomizing(false) : undefined} />;
+  if (buddyOpen)
+    return (
+      <BuddyCorner
+        candidates={[
+          { key: "current", kind: "current", guardianId: null, element, look: hydraLook, golden, stage, buddyXp: currentBuddyXp },
+          ...guardians.map((g) => ({ key: `g${g.id}`, kind: "guardian" as const, guardianId: g.id, element: g.element, look: g.look, golden: g.golden, stage: 3, buddyXp: g.buddyXp })),
+        ]}
+        activeKey={buddyKind === "current" ? "current" : buddyKind === "guardian" ? `g${buddyGuardianId}` : null}
+        onPick={pickBuddy}
+        onBack={() => setBuddyOpen(false)}
+      />
+    );
   if (picking)
     return (
       <ChooseMonster
         heading="Choose your next egg"
         intro="Your Guardian is safe in the hall. Pick the element of your next monster."
-        guardians={[...guardians, { element, look: hydraLook }]}
+        guardians={[...guardians, { element, look: hydraLook, golden }]}
         onPick={hatchNew}
         onCancel={() => setPicking(false)}
       />
     );
 
+  const sleepy = status !== null && !status.active_today; // nothing earned yet today
+  const buddyView = buddyKind === "current"
+    ? { element, look: hydraLook, golden, stage }
+    : buddyKind === "guardian"
+      ? (() => {
+          const g = guardians.find((x) => x.id === buddyGuardianId);
+          return g ? { element: g.element, look: g.look, golden: g.golden, stage: 3 } : null;
+        })()
+      : null;
+
   return (
     <main className="wrap">
+      {toast && <div className="toast" role="status" onClick={() => setToast("")}>{toast}</div>}
       <header>
         <h1>Eco Monster</h1>
         <p>Clean · Recycle · Walk · Grow</p>
+        {status && <p className="streak">🔥 {status.streak}-day streak</p>}
       </header>
 
       <section className="monster" aria-live="polite">
-        <div className="face"><Monster element={element} stage={stage} look={hydraLook} size={190} /></div>
-        <h2>{ELEMENTS[element].names[stage]}</h2>
+        <div className="face-wrap">
+          {reaction ? (
+            <div className="bubble" key={`b${reaction.key}`}>{reaction.text}</div>
+          ) : (
+            sleepy && <div className="bubble zzz">Zzz… I'm hungry for some eco-actions!</div>
+          )}
+          <div className={`face-btn ${reaction ? "hop" : ""}`} key={`f${reaction?.key ?? 0}`} role="button" tabIndex={0} aria-label="Pet your monster"
+            onClick={() => react("tap")} onKeyDown={(e) => e.key === "Enter" && react("tap")}>
+            <div className={`face ${sleepy ? "sleepy" : ""}`}><Monster element={element} stage={stage} look={hydraLook} golden={golden} size={190} /></div>
+          </div>
+        </div>
+        <h2>{monsterName(element, stage, hydraLook, golden)}</h2>
         <p className="muted">{stages[stage].note}</p>
         <div className="bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
           <div style={{ width: `${pct}%` }} />
         </div>
         <p className="xp">
-          {progress} XP{next ? ` · ${next.at - progress} XP to the next evolution` : " · Fully grown"}
+          {progress} XP{next ? ` · ${next.at - progress} XP to the next evolution` : " · Fully grown"}{boost > 1 && ` · ×${boost.toFixed(1)} buddy boost`}
         </p>
         <ol className="path">
           {stages.map((s, i) => (
             <li key={s.name} className={i <= stage ? "on" : ""}>
               {i <= stage ? (
-                <Monster element={element} stage={i} look={hydraLook} size={44} />
+                <Monster element={element} stage={i} look={hydraLook} golden={golden} size={44} />
               ) : (
                 <span className="mystery" aria-label="Not discovered yet">?</span>
               )}
@@ -422,13 +597,13 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
             </li>
           ))}
         </ol>
-        {element === "hydra" && <button className="link" onClick={() => setCustomizing(true)}>Customize your Hydra</button>}
+        {element === "hydra" && stage === 0 && <button className="link" onClick={() => setCustomizing(true)}>Customize your egg</button>}
       </section>
 
       {stage === stages.length - 1 && (
         <section className="grown">
-          <h3>Fully grown!</h3>
-          <p>Your {ELEMENTS[element].names[3]} is a Guardian now. Ready for a new adventure?</p>
+          <h3>{golden ? "✨ A golden dragon hatched!" : "Fully grown!"}</h3>
+          <p>Your {monsterName(element, 3, hydraLook, golden)} is a Guardian now. Ready for a new adventure?</p>
           <button className="btn" onClick={() => setPicking(true)}>Hatch a new egg</button>
         </section>
       )}
@@ -456,6 +631,14 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
               <p className="live" role="status">
                 {Math.round(sessionM / STEP_LENGTH_M).toLocaleString()} steps · {(sessionM / 1000).toFixed(2)} km
               </p>
+              <p className="muted small" role="status">
+                {gpsAcc === null
+                  ? "Waiting for the first GPS reading…"
+                  : gpsAcc > MAX_ACCURACY_M
+                    ? `Weak GPS (±${gpsAcc} m). Go outside, away from tall buildings.`
+                    : `GPS signal good (±${gpsAcc} m)`}
+              </p>
+              <p className="muted small">Keep this screen on while you walk.</p>
               <button className="btn" onClick={stopTracking}>Stop tracking</button>
             </>
           ) : (
@@ -473,6 +656,10 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
         </article>
       </section>
 
+      <DailyPanel status={status} />
+
+      <BuddyCard buddy={buddyView} level={bLevel} boost={boost} onOpen={() => setBuddyOpen(true)} />
+
       <Hotspots />
 
       {guardians.length > 0 && (
@@ -480,14 +667,16 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
           <h3>Guardian hall</h3>
           <div className="hall-row">
             {guardians.map((g, i) => (
-              <div key={i} className={g.element === "hydra" ? "gold" : ""}>
-                <Monster element={g.element} stage={3} look={g.look} size={84} />
-                <small>{ELEMENTS[g.element].names[3]}</small>
+              <div key={i} className={g.element === "hydra" || g.golden ? "gold" : ""}>
+                <Monster element={g.element} stage={3} look={g.look} golden={g.golden} size={84} />
+                <small>{monsterName(g.element, 3, g.look, g.golden)}</small>
               </div>
             ))}
           </div>
         </section>
       )}
+
+      <BadgeShelf earned={badges} />
 
       <section className="history">
         <h3>Recent activity</h3>
