@@ -1,5 +1,5 @@
 "use client";
-import { BADGES, DailyStatus, QUESTS, QUEST_ALL_REWARD } from "./Engage";
+import { BADGES, DailyStatus, QUESTS, QUEST_ALL_REWARD } from "./gameData";
 
 // Streak and the three daily quests
 export function DailyPanel({ status }: { status: DailyStatus | null }) {

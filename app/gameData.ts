@@ -34,6 +34,7 @@ export const BADGES = [
   { id: "all_four", icon: "🌈", name: "Four elements", desc: "Fully grow fire, water, electric and grass" },
   { id: "hydra_done", icon: "🐉", name: "Hydra tamer", desc: "Fully grow a Hydra" },
   { id: "golden", icon: "✨", name: "Golden touch", desc: "Hatch a golden dragon" },
+  { id: "god_of_life", icon: "👑", name: "God of Life", desc: "Evolve a golden dragon into the God of Life" },
 ] as const;
 
 export type DailyStatus = {

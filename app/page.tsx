@@ -6,7 +6,7 @@ import HydraStudio from "./HydraStudio";
 import { HydraLook, isEggLook } from "./hydraArt";
 import BuddyCorner, { BuddyCard } from "./BuddyCorner";
 import { BadgeShelf, DailyPanel } from "./EngagePanels";
-import { BADGES, QUESTS, XpResult, DailyStatus, buddyBoost, buddyLevel } from "./Engage";
+import { BADGES, QUESTS, XpResult, DailyStatus, buddyBoost, buddyLevel } from "./gameData";
 import { Monster, ChooseMonster, monsterName } from "./Monster";
 import { ELEMENTS, Element } from "./monsterArt";
 import { distanceM } from "./lib/geo";
@@ -15,7 +15,7 @@ import { supabase } from "./lib/supabase";
 type Stage = { name: string; at: number; note: string };
 type LogEntry = { id: number; text: string; points: number };
 type Kind = "litter" | "refund";
-type Guardian = { id: number; element: Element; look: HydraLook | null; golden: boolean; buddyXp: number };
+type Guardian = { id: number; element: Element; look: HydraLook | null; golden: boolean; god: boolean; buddyXp: number };
 
 // XP needed to reach each stage
 const STAGES: Stage[] = [
@@ -33,8 +33,11 @@ const MIN_MOVE_M = 5; // ignore tiny movements (GPS wobble while standing still)
 
 // The secret Hydra needs double the XP of a normal monster
 const HYDRA_AT = [0, 300, 1200, 3000];
-function stagesFor(el: Element): Stage[] {
-  return el === "hydra" ? STAGES.map((s, i) => ({ ...s, at: HYDRA_AT[i] })) : STAGES;
+// A golden dragon gets one more stage: the God of Life at 5,000 XP (the extra stage only shows once the dragon is known to be golden)
+function stagesFor(el: Element, golden = false): Stage[] {
+  if (el !== "hydra") return STAGES;
+  const base = STAGES.map((s, i) => ({ ...s, at: HYDRA_AT[i] }));
+  return golden ? [...base.slice(0, 3), { ...base[3], note: "Golden form" }, { name: "God", at: 5000, note: "God of Life" }] : base;
 }
 
 function stageFor(xp: number, stages: Stage[]): number {
@@ -55,6 +58,25 @@ async function toSmallJpeg(file: File): Promise<string> {
   canvas.height = Math.round(img.height * scale);
   canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+}
+
+// A fingerprint of the picture (256 yes/no answers: "is this spot brighter than the one next to it?").
+// The same photo, resized or re-saved, gets almost the same fingerprint.
+async function photoFingerprint(file: File): Promise<string> {
+  const img = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = 17;
+  canvas.height = 16;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("No canvas");
+  ctx.drawImage(img, 0, 0, 17, 16);
+  const d = ctx.getImageData(0, 0, 17, 16).data;
+  const gray = (i: number) => d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
+  let bits = "";
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) bits += gray(y * 17 + x) > gray(y * 17 + x + 1) ? "1" : "0";
+  let hex = "";
+  for (let i = 0; i < 256; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+  return hex;
 }
 
 // Button that lets the person choose: open the camera or pick a file
@@ -161,6 +183,7 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
   const [currentBuddyXp, setCurrentBuddyXp] = useState<number>(0);
   const [buddyOpen, setBuddyOpen] = useState<boolean>(false);
   const [toast, setToast] = useState<string>(""); // quest, badge and buddy level-up messages
+  const [revealGod, setRevealGod] = useState<boolean>(false); // the full-screen God of Life reveal
   const [reaction, setReaction] = useState<{ text: string; key: number } | null>(null); // the monster's speech bubble
 
   // GPS walk tracking
@@ -209,13 +232,13 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
   async function reloadCollection() {
     const { data: p } = await supabase.from("profiles").select("buddy_kind, buddy_guardian_id, current_buddy_xp").eq("id", userId).maybeSingle();
     const { data: g } = await supabase
-      .from("guardians").select("id, element, look, golden, buddy_xp").eq("user_id", userId).order("completed_at", { ascending: true });
+      .from("guardians").select("id, element, look, golden, god, buddy_xp").eq("user_id", userId).order("completed_at", { ascending: true });
     const { data: b } = await supabase.from("badges").select("badge").eq("user_id", userId);
     const { data: st } = await supabase.rpc("daily_status");
     setBuddyKind((p?.buddy_kind as "current" | "guardian" | null) ?? null);
     setBuddyGuardianId((p?.buddy_guardian_id as number | null) ?? null);
     setCurrentBuddyXp(p?.current_buddy_xp ?? 0);
-    setGuardians((g ?? []).map((r) => ({ id: r.id as number, element: r.element as Element, look: (r.look as HydraLook | null) ?? null, golden: !!r.golden, buddyXp: r.buddy_xp ?? 0 })));
+    setGuardians((g ?? []).map((r) => ({ id: r.id as number, element: r.element as Element, look: (r.look as HydraLook | null) ?? null, golden: !!r.golden, god: !!r.god, buddyXp: r.buddy_xp ?? 0 })));
     setBadges((b ?? []).map((r) => r.badge as string));
     setStatus((st as DailyStatus | null) ?? null);
   }
@@ -232,6 +255,9 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
 
   // Update everything after the server awards XP. alreadyCounted = XP we already showed (live GPS steps)
   function applyResult(res: XpResult, alreadyCounted = 0) {
+    // did this award push a golden dragon over 5,000 XP?
+    const before = xp - alreadyCounted - startXp;
+    if (element === "hydra" && golden && before < 5000 && before + res.awarded + res.bonus >= 5000) setRevealGod(true);
     setXp((x) => x + res.awarded + res.bonus - alreadyCounted);
     setStatus(res.status);
     if (res.buddy_xp !== null) {
@@ -254,9 +280,13 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
   }
 
   // Save to Supabase first, then update the screen
-  async function earn(points: number, text: string, kind: string, qty: number) {
+  async function earn(points: number, text: string, kind: string, qty: number, photo?: string) {
     if (points < 1) return;
-    const { data, error } = await supabase.rpc("add_xp", { p_points: points, p_label: text, p_kind: kind, p_qty: qty });
+    const { data, error } = await supabase.rpc("add_xp", { p_points: points, p_label: text, p_kind: kind, p_qty: qty, p_photo: photo ?? null });
+    if (error?.message?.includes("Duplicate photo")) {
+      setNotice("🚫 You've already used this photo. Take a new one!");
+      return;
+    }
     if (error || !data) {
       console.error("add_xp:", error?.message, error?.code);
       setNotice("Couldn't save your XP. Please try again.");
@@ -321,6 +351,13 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
     setBusy(true);
     setNotice("");
     try {
+      // Same photo as before? Stop here, before the AI is called, so it costs no AI credit
+      const fingerprint = await photoFingerprint(file);
+      const { data: dup } = await supabase.rpc("is_duplicate_photo", { p_photo: fingerprint, p_kind: kind });
+      if (dup) {
+        setNotice("🚫 You've already used this photo. Take a new one!");
+        return;
+      }
       const image = await toSmallJpeg(file);
       const res = await fetch("/api/analyze", {
         method: "POST",
@@ -354,12 +391,12 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
           return;
         }
         const summary = items.map((i) => `${i.count}× ${i.type}`).join(", ");
-        await earn(total * XP.litter, `Spotted ${summary}`.slice(0, 100), "litter", total);
+        await earn(total * XP.litter, `Spotted ${summary}`.slice(0, 100), "litter", total, fingerprint);
         setNotice(`✅ Found ${summary}. ${data.reason ?? ""}`);
       }
       if (kind === "refund") {
         const amount = Math.min(Math.max(Number(data.amount) || 0, 0), 20); // cap unrealistic amounts
-        await earn(Math.round(amount * XP.refundPerDollar), `Recycled, refund $${amount.toFixed(2)}`, "refund", 1);
+        await earn(Math.round(amount * XP.refundPerDollar), `Recycled, refund $${amount.toFixed(2)}`, "refund", 1, fingerprint);
         setNotice(`✅ ${data.reason}`);
       }
     } catch (err) {
@@ -481,7 +518,7 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
   }, []);
 
   const progress = Math.max(0, xp - startXp); // XP on the current monster
-  const stages = stagesFor(element ?? "fire");
+  const stages = stagesFor(element ?? "fire", golden);
   const stage = stageFor(progress, stages);
   const next: Stage | undefined = stages[stage + 1];
   const pct = next ? ((progress - stages[stage].at) / (next.at - stages[stage].at)) * 100 : 100;
@@ -528,7 +565,7 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
       <BuddyCorner
         candidates={[
           { key: "current", kind: "current", guardianId: null, element, look: hydraLook, golden, stage, buddyXp: currentBuddyXp },
-          ...guardians.map((g) => ({ key: `g${g.id}`, kind: "guardian" as const, guardianId: g.id, element: g.element, look: g.look, golden: g.golden, stage: 3, buddyXp: g.buddyXp })),
+          ...guardians.map((g) => ({ key: `g${g.id}`, kind: "guardian" as const, guardianId: g.id, element: g.element, look: g.look, golden: g.golden, stage: g.god ? 4 : 3, buddyXp: g.buddyXp })),
         ]}
         activeKey={buddyKind === "current" ? "current" : buddyKind === "guardian" ? `g${buddyGuardianId}` : null}
         onPick={pickBuddy}
@@ -540,24 +577,33 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
       <ChooseMonster
         heading="Choose your next egg"
         intro="Your Guardian is safe in the hall. Pick the element of your next monster."
-        guardians={[...guardians, { element, look: hydraLook, golden }]}
+        guardians={[...guardians, { element, look: hydraLook, golden, god: stage === 4 }]}
         onPick={hatchNew}
         onCancel={() => setPicking(false)}
       />
     );
 
+  const hasGod = stage === 4 || guardians.some((g) => g.god); // a God of Life gives a permanent +10% XP and a flower background
   const sleepy = status !== null && !status.active_today; // nothing earned yet today
   const buddyView = buddyKind === "current"
     ? { element, look: hydraLook, golden, stage }
     : buddyKind === "guardian"
       ? (() => {
           const g = guardians.find((x) => x.id === buddyGuardianId);
-          return g ? { element: g.element, look: g.look, golden: g.golden, stage: 3 } : null;
+          return g ? { element: g.element, look: g.look, golden: g.golden, stage: g.god ? 4 : 3 } : null;
         })()
       : null;
 
   return (
-    <main className="wrap">
+    <main className={`wrap ${hasGod ? "divine" : ""}`}>
+      {revealGod && (
+        <div className="god-reveal" role="dialog" aria-label="God of Life" onClick={() => setRevealGod(false)}>
+          <h2>✨ God of Life ✨</h2>
+          <Monster element="hydra" stage={4} look={hydraLook} golden size={190} />
+          <p>{monsterName("hydra", 4, hydraLook, true)}</p>
+          <small>Tap to continue</small>
+        </div>
+      )}
       {toast && <div className="toast" role="status" onClick={() => setToast("")}>{toast}</div>}
       <header>
         <h1>Eco Monster</h1>
@@ -583,7 +629,7 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
           <div style={{ width: `${pct}%` }} />
         </div>
         <p className="xp">
-          {progress} XP{next ? ` · ${next.at - progress} XP to the next evolution` : " · Fully grown"}{boost > 1 && ` · ×${boost.toFixed(1)} buddy boost`}
+          {progress} XP{next ? ` · ${next.at - progress} XP to the next evolution` : " · Fully grown"}{boost > 1 && ` · ×${boost.toFixed(1)} buddy boost`}{hasGod && " · ×1.1 divine bonus"}
         </p>
         <ol className="path">
           {stages.map((s, i) => (
@@ -600,11 +646,25 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
         {element === "hydra" && stage === 0 && <button className="link" onClick={() => setCustomizing(true)}>Customize your egg</button>}
       </section>
 
-      {stage === stages.length - 1 && (
+      {stage >= 3 && (
         <section className="grown">
-          <h3>{golden ? "✨ A golden dragon hatched!" : "Fully grown!"}</h3>
-          <p>Your {monsterName(element, 3, hydraLook, golden)} is a Guardian now. Ready for a new adventure?</p>
-          <button className="btn" onClick={() => setPicking(true)}>Hatch a new egg</button>
+          <h3>{stage === 4 ? "👑 The God of Life has awakened!" : golden ? "✨ A golden dragon hatched!" : "Fully grown!"}</h3>
+          <p>
+            {stage === 4
+              ? `Your ${monsterName(element, 4, hydraLook, golden)} is the highest form there is. Ready for a new adventure?`
+              : golden
+                ? `Something divine is hiding inside. Keep growing to 5,000 XP (${Math.max(0, 5000 - progress).toLocaleString()} to go) to reveal it, or hatch a new egg now.`
+                : `Your ${monsterName(element, 3, hydraLook, golden)} is a Guardian now. Ready for a new adventure?`}
+          </p>
+          <button
+            className="btn"
+            onClick={() => {
+              if (golden && stage === 3 && !window.confirm("Hatch a new egg now? Your golden dragon will stay in its golden form and will never become the God of Life.")) return;
+              setPicking(true);
+            }}
+          >
+            Hatch a new egg
+          </button>
         </section>
       )}
 
@@ -667,9 +727,9 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
           <h3>Guardian hall</h3>
           <div className="hall-row">
             {guardians.map((g, i) => (
-              <div key={i} className={g.element === "hydra" || g.golden ? "gold" : ""}>
-                <Monster element={g.element} stage={3} look={g.look} golden={g.golden} size={84} />
-                <small>{monsterName(g.element, 3, g.look, g.golden)}</small>
+              <div key={i} className={g.god ? "god-frame" : g.element === "hydra" || g.golden ? "gold" : ""}>
+                <Monster element={g.element} stage={g.god ? 4 : 3} look={g.look} golden={g.golden} size={84} />
+                <small>{monsterName(g.element, g.god ? 4 : 3, g.look, g.golden)}</small>
               </div>
             ))}
           </div>

@@ -365,6 +365,99 @@ const constellation = (k: number) => {
     pts.map(([x, y]) => `<path d="${star(x, y, 3)}" fill="#fff"/>`).join("");
 };
 
+// ---------- the God of Life: only a golden dragon can reach it (5,000 XP). Drawn on a wide canvas. ----------
+const G1 = "#ffcf33", G2 = "#ffe27a", GD = "#9a6f00", SV = "#e4eaf1", SVD = "#9aa7b6", RD = "#e0322e", RDD = "#a50f16";
+
+// One floating wing with a huge angelic eye (gold iris, red ring, silver rim) that blinks now and then
+function godWing(tone: "gold" | "silver", r: number, delay: number): string {
+  const main = tone === "gold" ? G1 : SV, edge = tone === "gold" ? GD : SVD, tip = tone === "gold" ? SV : G2;
+  return (
+    `<path d="M0 -46C16 -34 20 -8 15 16C11 36 5 48 0 56C-5 48 -11 36 -15 16C-20 -8 -16 -34 0 -46Z" fill="${main}" ${sk(edge, 2)}/>` +
+    `<path d="M0 -46C9 -39 12 -30 13 -20L-13 -20C-12 -30 -9 -39 0 -46Z" fill="${tip}" ${sk(edge, 1.5)}/><circle cx="0" cy="-33" r="3" fill="${RD}"/>` +
+    `<path d="M-9 -14C-8 8 -5 30 0 50M9 -14C8 8 5 30 0 50" fill="none" stroke="${edge}" stroke-width="1.6" opacity=".7"/>` +
+    `<g transform="translate(0 8)"><ellipse rx="${r}" ry="${f1(r * 0.62)}" fill="#fff" ${sk(SVD, 2.5)}/><circle r="${f1(r * 0.46)}" fill="${G1}" ${sk(RD, 2.2)}/>` +
+    `<circle r="${f1(r * 0.2)}" fill="${K}"/><circle cx="${f1(r * 0.16)}" cy="${f1(-r * 0.16)}" r="${f1(r * 0.09)}" fill="#fff"/>` +
+    `<ellipse rx="${r}" ry="0" fill="${tone === "gold" ? G1 : SV}"><animate attributeName="ry" values="0;0;${f1(r * 0.62)};0;0" keyTimes="0;.9;.94;.98;1" dur="6s" begin="${delay}s" repeatCount="indefinite"/></ellipse></g>`
+  );
+}
+
+// 8 wings per side, floating beside the body (never touching it). Outer wings are bigger, gold, with bigger eyes.
+function godWings(): string {
+  const spec: [number, number, number, number, "gold" | "silver", number][] = [
+    [-6, 30, -12, 0.72, "silver", 0], [-12, 82, -5, 0.75, "silver", 1.2], [-12, 134, 5, 0.75, "silver", 2.4], [-4, 186, 12, 0.72, "silver", 3.6],
+    [-58, 22, -20, 0.95, "gold", 0.6], [-72, 70, -8, 1.0, "gold", 1.8], [-72, 126, 8, 1.0, "gold", 3], [-58, 172, 20, 0.95, "gold", 4.2],
+  ];
+  const side = spec.map(([x, y, rot, sc, tone, dl], i) =>
+    `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${sc})"><g><animateTransform attributeName="transform" type="translate" values="0 0;0 -5;0 0" dur="${4 + (i % 3)}s" begin="${-dl}s" repeatCount="indefinite"/>${godWing(tone, tone === "gold" ? 14 : 11, dl)}</g></g>`).join("");
+  return side + `<g transform="translate(200 0) scale(-1 1)">${side}</g>`;
+}
+
+const godBody = (d: string, w: number) =>
+  `<path d="${d}" fill="none" stroke="${GD}" stroke-width="${w + 6}" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${G1}" stroke-width="${w}" stroke-linecap="round"/>` +
+  `<path d="${d}" fill="none" stroke="${SV}" stroke-width="${w * 0.5}" stroke-linecap="round" stroke-dasharray="7 9"/><path d="${d}" fill="none" stroke="${RD}" stroke-width="2.4" stroke-linecap="round" opacity=".9"/>`;
+
+// blossoms in the four element colours
+const bloom = (kind: number, x: number, y: number) => {
+  const body = [
+    `<path d="M0 -10C-6 -4 -5 2 0 6C5 2 6 -4 0 -10Z" fill="#ff8a00"/><path d="M0 -4C-2 -1 -2 2 0 4C2 2 2 -1 0 -4Z" fill="#ffd23f"/>`,
+    [0, 72, 144, 216, 288].map((a) => `<ellipse cy="-6" rx="3.4" ry="7" fill="#bff0ff" ${sk("#2a7fdc", 1)} transform="rotate(${a})"/>`).join("") + `<circle r="2.6" fill="${G1}"/>`,
+    `<path d="M2 -11L-5 1L0 1L-2 8L6 -4L1 -4Z" fill="#fff3a0" ${sk("#8a6200", 1)}/>`,
+    `<path d="M0 6C-8 2 -8 -6 0 -9C8 -6 8 2 0 6Z" fill="#6ddb6f" ${sk("#1b5e2a", 1.2)}/>`,
+  ][kind];
+  return `<g transform="translate(${x} ${y}) scale(1.5)">${body}</g>`;
+};
+
+function godSvg(): string {
+  const PX = 100, PY = 142; // the planet
+  const rings = [26, 32, 38, 44, 50, 56, 62].map((r, i) => `<circle cx="100" cy="40" r="${r}" fill="none" stroke="${i % 2 ? SV : G2}" stroke-width="${i % 2 ? 1.8 : 2.4}" ${i === 2 || i === 4 ? 'stroke-dasharray="3 5"' : ""} opacity=".95"/>`).join("");
+  const stars = [[-70, -10], [-48, 4], [-26, -8], [-60, 40], [248, -10], [226, 6], [270, 34], [250, 70], [-74, 150], [-50, 176], [-82, 200], [284, 150], [262, 184], [290, 120]]
+    .map(([x, y]) => `<path d="${star(x, y, 3.4)}" fill="#fff" opacity=".9"/>`).join("");
+  const lines = `<path d="M-70 -10L-48 4L-26 -8M-48 4L-60 40M248 -10L226 6L270 34L250 70M-74 150L-50 176L-82 200M284 150L262 184L290 120" fill="none" stroke="${SVD}" stroke-width="1" opacity=".7"/>`;
+  const petals = Array.from({ length: 14 }, (_, i) => {
+    const x = -90 + i * 28, dur = 9 + (i % 4) * 1.6, c = ["#ff7a8a", "#ffb3c1", G2][i % 3];
+    return `<g><animateTransform attributeName="transform" type="translate" values="${x} -30;${x + 18} 110;${x - 8} 250" dur="${dur}s" begin="${-(i * 0.9)}s" repeatCount="indefinite"/><ellipse rx="3" ry="5" fill="${c}" transform="rotate(${i * 25})"/></g>`;
+  }).join("");
+  const spirits = [["#ff8a00", 0], ["#3fa9ff", 90], ["#ffe14d", 180], ["#4cc261", 270]].map(([c, a]) => {
+    const x = PX + 70 * Math.cos(((a as number) * Math.PI) / 180), y = PY + 70 * Math.sin(((a as number) * Math.PI) / 180);
+    return `<g transform="translate(${f1(x)} ${f1(y)})"><circle r="10" fill="${c}" opacity=".3"/><path d="M-6 3C-2 -5 4 -3 3 2C2 7 -3 5 -1 2" fill="none" stroke="${c}" stroke-width="4.5" stroke-linecap="round"/><circle cx="5" cy="0" r="3.4" fill="${c}"/><circle cx="6" cy="-1" r="1" fill="#fff"/></g>`;
+  }).join("");
+  const seed = [[0, 0], [9, 0], [4.5, 7.8], [-4.5, 7.8], [-9, 0], [-4.5, -7.8], [4.5, -7.8]].map(([x, y]) => `<circle cx="${PX + x}" cy="${PY + y}" r="9" fill="none" stroke="#fff3a0" stroke-width="1.2"/>`).join("");
+  const tree =
+    `<path d="M62 118C58 98 64 82 58 62" fill="none" stroke="#4a2f18" stroke-width="9" stroke-linecap="round"/><path d="M62 118C58 98 64 82 58 62" fill="none" stroke="#8a5a2a" stroke-width="5.5" stroke-linecap="round"/>` +
+    `<circle cx="56" cy="50" r="14" fill="#3fae49"/><circle cx="44" cy="60" r="10" fill="#4cc261"/><circle cx="68" cy="58" r="10" fill="#2f9e44"/>` +
+    [[50, 44], [62, 54], [42, 62], [70, 60]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6" fill="#ff7a8a"/>`).join("") +
+    [[56, 36], [48, 54]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="#fff3a0"/><circle cx="${x}" cy="${y}" r="6" fill="#fff3a0" opacity=".35"/>`).join("");
+  const roots = `<path d="M84 186C80 200 76 212 70 226M100 188V228M116 186C120 200 124 212 130 226" fill="none" stroke="${G2}" stroke-width="2.6" stroke-linecap="round" opacity=".9"/>` +
+    [[70, 226], [100, 228], [130, 226]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.4" fill="#fff3a0"/>`).join("");
+  const antlers = `<g fill="none" stroke="${GD}" stroke-width="4" stroke-linecap="round"><path d="M88 26C76 16 70 6 60 -4M76 14C66 14 56 10 48 12M68 6C66 -2 66 -10 70 -18"/><path d="M112 26C124 16 130 6 140 -4M124 14C134 14 144 10 152 12M132 6C134 -2 134 -10 130 -18"/></g>` +
+    bloom(0, 60, -4) + bloom(1, 48, 12) + bloom(2, 140, -4) + bloom(3, 152, 12) +
+    `<circle cx="70" cy="-18" r="3.4" fill="#ff7a8a"/><circle cx="130" cy="-18" r="3.4" fill="#ff7a8a"/>`;
+  const head =
+    `<path d="M116 34C132 28 146 40 162 32M116 42C134 44 148 56 166 50" fill="none" stroke="${RD}" stroke-width="4" stroke-linecap="round"/>` +
+    `<ellipse cx="100" cy="40" rx="21" ry="19" fill="${G1}" ${sk(GD, 2.5)}/><ellipse cx="100" cy="49" rx="13" ry="8" fill="${SV}"/>` +
+    `<path d="M88 40Q93 44 98 40M102 40Q107 44 112 40M94 50Q100 54 106 50" fill="none" stroke="${RDD}" stroke-width="2.4" stroke-linecap="round"/>` +
+    `<path d="M82 24L86 10L93 20L100 6L107 20L114 10L118 24Z" fill="${SV}" ${sk(GD, 2)}/><circle cx="100" cy="17" r="3.6" fill="${RD}" ${sk(RDD, 1)}/>`;
+  return (
+    `<defs><radialGradient id="g-planet" cx=".4" cy=".35"><stop offset="0" stop-color="#bff0ff"/><stop offset=".55" stop-color="#3fa9ff"/><stop offset="1" stop-color="#0b3d91"/></radialGradient>` +
+    `<radialGradient id="g-glow"><stop offset=".55" stop-color="#fff3a0" stop-opacity=".9"/><stop offset="1" stop-color="#fff3a0" stop-opacity="0"/></radialGradient>` +
+    `<radialGradient id="g-sky"><stop offset="0" stop-color="#fff3a0" stop-opacity=".55"/><stop offset="1" stop-color="#fff3a0" stop-opacity="0"/></radialGradient></defs>` +
+    `<ellipse cx="100" cy="100" rx="190" ry="130" fill="url(#g-sky)"/>${lines}${stars}${petals}` +
+    `<g>${rings}<animateTransform attributeName="transform" type="rotate" from="0 100 40" to="360 100 40" dur="60s" repeatCount="indefinite"/></g>` +
+    godWings() +
+    godBody("M30 146C30 118 66 110 100 110C134 110 170 118 170 146", 16) +
+    `<circle cx="${PX}" cy="${PY}" r="58" fill="url(#g-glow)"><animate attributeName="r" values="56;62;56" dur="3.2s" repeatCount="indefinite"/></circle>` +
+    `<circle cx="${PX}" cy="${PY}" r="40" fill="url(#g-planet)"/>` +
+    `<path d="M74 128C82 118 94 122 96 132C98 142 88 148 80 146C72 144 68 136 74 128ZM108 150C118 142 130 148 126 160C122 170 110 168 106 160Z" fill="#6ddb6f" opacity=".95"/>` +
+    `<ellipse cx="116" cy="124" rx="14" ry="4" fill="#fff" opacity=".6"/><ellipse cx="84" cy="160" rx="12" ry="3.5" fill="#fff" opacity=".5"/>` +
+    `<g>${seed}</g><circle cx="${PX}" cy="${PY}" r="7" fill="#fff3a0" opacity=".8"/>` +
+    tree + godBody("M170 146C204 130 184 62 118 54", 18) + godBody("M30 146C8 150 -10 170 -24 196", 12) +
+    `<path d="M-24 196C-36 190 -42 200 -46 208C-36 208 -28 204 -24 196Z" fill="${SV}" ${sk(GD, 1.5)}/>` +
+    godBody("M30 146C30 172 66 182 100 182C134 182 170 172 170 146", 16) +
+    `<g>${spirits}<animateTransform attributeName="transform" type="rotate" from="0 ${PX} ${PY}" to="360 ${PX} ${PY}" dur="24s" repeatCount="indefinite"/></g>` +
+    roots + antlers + head
+  );
+}
+
 // ---------- names: every design gets its own ----------
 const BODY_NAMES = [["Puffscale", "Bulwark", "Titanhide"], ["Wispling", "Rivercoil", "Skywyrm"], ["Pebblet", "Ironback", "Aegiswyrm"], ["Thornlet", "Razorback", "Calamity"]];
 const GOLD_NAMES = ["Solarius", "Seraphion", "Aurelion", "Helioclast"];
@@ -373,6 +466,7 @@ const HEAD_ADJ = ["Fanged", "Venomous", "Horned", "Crowned"];
 export function hydraName(look: Partial<EggLook> | null | undefined, stage: number, golden = false): string {
   if (stage <= 0) return "Prism Egg";
   const D = dnaFromEgg(clampEgg(look)), st = Math.min(stage, 3);
+  if (stage >= 4 && golden) return `${GOLD_NAMES[D.body]} ${WING_TITLES[D.wings]}, God of Life`;
   if (st === 1) return BODY_NAMES[D.body][0];
   if (st === 2) return `${BODY_NAMES[D.body][1]} ${WING_TITLES[D.wings]}`;
   return `${golden ? GOLD_NAMES[D.body] : `${HEAD_ADJ[D.head]} ${BODY_NAMES[D.body][2]}`} ${WING_TITLES[D.wings]}`;
@@ -382,6 +476,7 @@ export function hydraName(look: Partial<EggLook> | null | undefined, stage: numb
 export function hydraSvg(look: Partial<EggLook> | null | undefined, stage: number, golden = false): string {
   const egg = look ? clampEgg(look) : null;
   if (stage <= 0) return egg ? eggArt(egg) : HYDRA_EGG;
+  if (stage >= 4 && golden) return godSvg();
   const D = dnaFromEgg(egg ?? clampEgg(null));
   const st = Math.min(stage, 3), gold = golden && st === 3;
   const bp = gold ? GOLD : PALETTES[D.bodyColor], wp = PALETTES[D.wingColor];

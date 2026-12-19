@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { BUDDY_AT, buddyBoost, buddyLevel } from "./Engage";
+import { BUDDY_AT, buddyBoost, buddyLevel } from "./gameData";
 import { Monster, monsterName } from "./Monster";
 import { Element } from "./monsterArt";
 import { HydraLook } from "./hydraArt";

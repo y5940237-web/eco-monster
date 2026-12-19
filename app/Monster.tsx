@@ -12,14 +12,16 @@ export function monsterName(element: Element, stage: number, look?: HydraLook | 
 // The hydra also needs its customised look.
 export function Monster({ element, stage, size = 180, look, golden = false }: { element: Element; stage: number; size?: number; look?: HydraLook | null; golden?: boolean }) {
   const art = element === "hydra" ? hydraSvg(look, stage, golden) : ART[element][stage];
+  const wide = element === "hydra" && stage >= 4 && golden; // the God of Life is drawn on a wider canvas and spills out of the card
   return (
     <svg
-      viewBox="0 0 200 200"
-      width={size}
-      height={size}
+      viewBox={wide ? "-100 -30 400 260" : "0 0 200 200"}
+      width={wide ? undefined : size}
+      height={wide ? undefined : size}
+      style={wide ? { width: "100%", maxWidth: size * (size < 100 ? 2 : 3), height: "auto" } : undefined}
       role="img"
       aria-label={monsterName(element, stage, look, golden)}
-      dangerouslySetInnerHTML={{ __html: `<ellipse cx="100" cy="186" rx="54" ry="6" fill="#000" opacity=".25"/>${art}` }}
+      dangerouslySetInnerHTML={{ __html: (wide ? "" : `<ellipse cx="100" cy="186" rx="54" ry="6" fill="#000" opacity=".25"/>`) + art }}
     />
   );
 }
@@ -35,7 +37,7 @@ export function ChooseMonster({
 }: {
   onPick: (e: Element) => Promise<boolean>;
   onCancel?: () => void;
-  guardians?: { element: Element; look: HydraLook | null; golden?: boolean }[]; // monsters already fully grown, shown at the side
+  guardians?: { element: Element; look: HydraLook | null; golden?: boolean; god?: boolean }[]; // monsters already fully grown, shown at the side
   heading?: string;
   intro?: string;
 }) {
@@ -123,8 +125,8 @@ export function ChooseMonster({
         <div className="side-grid">
           {guardians.map((g, i) => (
             <div key={i} className={g.element === "hydra" ? "gold" : ""}>
-              <Monster element={g.element} stage={3} look={g.look} golden={g.golden} size={84} />
-              <small>{monsterName(g.element, 3, g.look, g.golden)}</small>
+              <Monster element={g.element} stage={g.god ? 4 : 3} look={g.look} golden={g.golden} size={84} />
+              <small>{monsterName(g.element, g.god ? 4 : 3, g.look, g.golden)}</small>
             </div>
           ))}
         </div>
