@@ -38,8 +38,26 @@ export default function AuthGate({ children }: { children: (user: User, signOut:
     if (mode === "up" && !data.session) setMsg("Account created. Check your email to confirm it, then sign in.");
   }
 
+  // Play without an email or password (needs "Allow anonymous sign-ins" turned on in Supabase)
+  async function guest() {
+    setBusy(true);
+    setMsg("");
+    const { error } = await supabase.auth.signInAnonymously();
+    setBusy(false);
+    if (error) setMsg(/anonymous/i.test(error.message) ? "Guest mode isn't turned on yet. Please sign in with an email for now." : error.message);
+  }
+
   if (checking) return <p className="muted auth-loading">Loading…</p>;
-  if (user) return <>{children(user, () => supabase.auth.signOut())}</>;
+  if (user)
+    return (
+      <>
+        {children(user, () => {
+          // a guest has no email, so signing out would lose the progress for good
+          if (user.is_anonymous && !window.confirm("You're playing as a guest. If you sign out, this progress is lost forever. Sign out anyway?")) return;
+          supabase.auth.signOut();
+        })}
+      </>
+    );
 
   return (
     <main className="wrap">
@@ -60,6 +78,8 @@ export default function AuthGate({ children }: { children: (user: User, signOut:
           autoComplete={mode === "in" ? "current-password" : "new-password"}
           onChange={(e) => setPassword(e.target.value)} aria-label="Password" />
         <button className="btn" disabled={busy}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
+        <button type="button" className="btn alt" disabled={busy} onClick={guest}>Try as guest</button>
+        <small className="muted">No email or password. Guest progress stays on this device only.</small>
         {msg && <p className="muted" role="status">{msg}</p>}
         <button type="button" className="link" onClick={() => { setMode(mode === "in" ? "up" : "in"); setMsg(""); }}>
           {mode === "in" ? "New here? Create an account" : "Already have an account? Sign in"}

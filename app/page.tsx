@@ -14,7 +14,7 @@ import { supabase } from "./lib/supabase";
 
 type Stage = { name: string; at: number; note: string };
 type LogEntry = { id: number; text: string; points: number };
-type Kind = "litter" | "refund";
+type Kind = "litter" | "refund" | "steps";
 type Guardian = { id: number; element: Element; look: HydraLook | null; golden: boolean; god: boolean; buddyXp: number };
 
 // XP needed to reach each stage
@@ -80,7 +80,7 @@ async function photoFingerprint(file: File): Promise<string> {
 }
 
 // Button that lets the person choose: open the camera or pick a file
-function PhotoButton({ label, busy, onFile }: { label: string; busy: boolean; onFile: (f: File) => void }) {
+function PhotoButton({ label, busy, onFile, cameraOnly = false }: { label: string; busy: boolean; onFile: (f: File) => void; cameraOnly?: boolean }) {
   const [open, setOpen] = useState(false);
   const [cam, setCam] = useState(false);
   const [msg, setMsg] = useState("");
@@ -137,16 +137,15 @@ function PhotoButton({ label, busy, onFile }: { label: string; busy: boolean; on
 
   return (
     <div className="picker">
-      <button className="btn" disabled={busy} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+       <button className="btn" disabled={busy} aria-expanded={open} onClick={() => (cameraOnly ? openCamera() : setOpen((o) => !o))}>
         {busy ? "Checking…" : label}
       </button>
-      {open && !busy && (
+      {cameraOnly && msg && <p className="muted" role="status">{msg}</p>}
         <div className="menu">
           <button className="btn alt" onClick={openCamera}>Open camera</button>
           <button className="btn alt" onClick={() => files.current?.click()}>Choose from files</button>
           {msg && <p className="muted" role="status">{msg}</p>}
         </div>
-      )}
       {cam && (
         <div className="camera" role="dialog" aria-modal="true" aria-label="Camera">
           <video ref={video} autoPlay playsInline muted />
@@ -351,18 +350,22 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
     setBusy(true);
     setNotice("");
     try {
-      // Same photo as before? Stop here, before the AI is called, so it costs no AI credit
-      const fingerprint = await photoFingerprint(file);
-      const { data: dup } = await supabase.rpc("is_duplicate_photo", { p_photo: fingerprint, p_kind: kind });
-      if (dup) {
-        setNotice("🚫 You've already used this photo. Take a new one!");
-        return;
+      // Same photo as before? Stop here, before the AI is called, so it costs no AI credit.
+      // (Not for steps screenshots: the same screen with a bigger number is allowed. Steps are counted another way.)
+      let fingerprint = "";
+      if (kind !== "steps") {
+        fingerprint = await photoFingerprint(file);
+        const { data: dup } = await supabase.rpc("is_duplicate_photo", { p_photo: fingerprint, p_kind: kind });
+        if (dup) {
+          setNotice("🚫 You've already used this photo. Take a new one!");
+          return;
+        }
       }
       const image = await toSmallJpeg(file);
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind, image }),
+        body: JSON.stringify({ kind, image, today: new Date().toLocaleDateString("en-CA") }), // en-CA gives 2026-12-21
       });
       const data = await res.json();
       if (!res.ok) {
@@ -377,6 +380,33 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
         return;
       }
 
+      if (kind === "steps") {
+        // Only today's screenshot counts, and only steps that were not counted yet today (GPS and typed steps included)
+        if (!data.is_today) {
+          setNotice("🚫 That screenshot isn't from today. Open today's steps and try again.");
+          return;
+        }
+        const reported = Math.min(Math.max(Math.round(Number(data.steps)) || 0, 0), 60000);
+        if (reported < 1) {
+          setNotice("🚫 I couldn't read your steps. Try a clearer screenshot.");
+          return;
+        }
+        const { data: sync, error: syncErr } = await supabase.rpc("sync_steps", { p_steps: reported });
+        if (syncErr || !sync) {
+          console.error("sync_steps:", syncErr?.message);
+          setNotice("Couldn't save your steps. Please try again.");
+          return;
+        }
+        if (!sync.awarded) {
+          setNotice(`You already have ${Number(sync.counted).toLocaleString()} of today's steps counted. Walk 1,000 more, then sync again.`);
+          return;
+        }
+        const res = sync.result as XpResult;
+        setLog((l) => [{ text: `Synced ${Number(sync.used).toLocaleString()} steps from Health`, points: res.awarded, id: Date.now() }, ...l].slice(0, 8));
+        applyResult(res);
+        setNotice(`✅ Synced ${Number(sync.used).toLocaleString()} new steps from Health.`);
+        return;
+      }
       if (kind === "litter") {
         // The AI lists each kind of litter with a count, e.g. 1× plastic bottle, 3× cigarette butt
         const items: { type: string; count: number }[] = (Array.isArray(data.items) ? data.items : [])
@@ -674,13 +704,13 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
         <article>
           <h3>Spot litter</h3>
           <p>Photograph litter you spot. The AI checks it and gives XP.</p>
-          <PhotoButton label="Take photo" busy={busy} onFile={(f) => analyse("litter", f)} />
+                   <PhotoButton label="Take photo" busy={busy} cameraOnly onFile={(f) => analyse("litter", f)} />
         </article>
 
         <article>
           <h3>Recycle for bonus XP</h3>
           <p>Photograph the refund on the machine screen.</p>
-          <PhotoButton label="Upload refund photo" busy={busy} onFile={(f) => analyse("refund", f)} />
+          <PhotoButton label="Take refund photo" busy={busy} cameraOnly onFile={(f) => analyse("refund", f)} />
         </article>
 
         <article>
@@ -705,6 +735,8 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
             <button className="btn" onClick={startTracking}>Track my walk</button>
           )}
           {geoMsg && <p className="muted" role="status">{geoMsg}</p>}
+          <p className="muted small">Or screenshot today's steps in your Health app and upload it:</p>
+          <PhotoButton label="Sync steps from Health" busy={busy} onFile={(f) => analyse("steps", f)} />
           <details>
             <summary>Enter steps manually</summary>
             <div className="row">
