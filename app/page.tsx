@@ -146,10 +146,11 @@ function PhotoButton({ label, busy, onFile, cameraOnly = false }: { label: strin
 
   return (
     <div className="picker">
-       <button className="btn" disabled={busy} aria-expanded={open} onClick={() => (cameraOnly ? openCamera() : setOpen((o) => !o))}>
+      <button className="btn" disabled={busy} aria-expanded={open} onClick={() => (cameraOnly ? openCamera() : setOpen((o) => !o))}>
         {busy ? "Checking…" : label}
       </button>
       {cameraOnly && msg && <p className="muted" role="status">{msg}</p>}
+      {/* DEMO: photo upload kept on for the video submission. Remove "Choose from files" later for camera-only. */}
         <div className="menu">
           <button className="btn alt" onClick={openCamera}>Open camera</button>
           <button className="btn alt" onClick={() => files.current?.click()}>Choose from files</button>
@@ -713,7 +714,7 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
         <article>
           <h3>Spot litter</h3>
           <p>Photograph litter you spot. The AI checks it and gives XP.</p>
-                   <PhotoButton label="Take photo" busy={busy} cameraOnly onFile={(f) => analyse("litter", f)} />
+          <PhotoButton label="Take photo" busy={busy} cameraOnly onFile={(f) => analyse("litter", f)} />
         </article>
 
         <article>
@@ -744,8 +745,6 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
             <button className="btn" onClick={startTracking}>Track my walk</button>
           )}
           {geoMsg && <p className="muted" role="status">{geoMsg}</p>}
-          <p className="muted small">Or screenshot today's steps in your Health app and upload it:</p>
-          <PhotoButton label="Sync steps from Health" busy={busy} onFile={(f) => analyse("steps", f)} />
           <details>
             <summary>Enter steps manually</summary>
             <div className="row">
