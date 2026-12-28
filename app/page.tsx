@@ -60,22 +60,31 @@ async function toSmallJpeg(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
 }
 
-// A fingerprint of the picture (256 yes/no answers: "is this spot brighter than the one next to it?").
-// The same photo, resized or re-saved, gets almost the same fingerprint.
+// A fingerprint of the picture, built to survive a re-take of the same scene.
+// The picture is blurred down to 16 x 16 squares, and each square is marked brighter (1) or darker (0) than the average.
 async function photoFingerprint(file: File): Promise<string> {
   const img = await createImageBitmap(file);
-  const canvas = document.createElement("canvas");
-  canvas.width = 17;
-  canvas.height = 16;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  // two steps down give a smoother, steadier blur than one big jump
+  const mid = document.createElement("canvas");
+  mid.width = 64;
+  mid.height = 64;
+  mid.getContext("2d")?.drawImage(img, 0, 0, 64, 64);
+  const small = document.createElement("canvas");
+  small.width = 16;
+  small.height = 16;
+  const ctx = small.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("No canvas");
-  ctx.drawImage(img, 0, 0, 17, 16);
-  const d = ctx.getImageData(0, 0, 17, 16).data;
-  const gray = (i: number) => d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114;
-  let bits = "";
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) bits += gray(y * 17 + x) > gray(y * 17 + x + 1) ? "1" : "0";
+  ctx.drawImage(mid, 0, 0, 16, 16);
+  const d = ctx.getImageData(0, 0, 16, 16).data;
+  const gray: number[] = [];
+  for (let i = 0; i < 256; i++) gray.push(d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114);
+  const avg = gray.reduce((a, b) => a + b, 0) / 256;
   let hex = "";
-  for (let i = 0; i < 256; i += 4) hex += parseInt(bits.slice(i, i + 4), 2).toString(16);
+  for (let i = 0; i < 256; i += 4) {
+    let n = 0;
+    for (let j = 0; j < 4; j++) n = n * 2 + (gray[i + j] > avg ? 1 : 0);
+    hex += n.toString(16);
+  }
   return hex;
 }
 
