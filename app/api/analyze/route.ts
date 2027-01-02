@@ -1,7 +1,13 @@
 import { GoogleGenAI, MediaResolution, ThinkingLevel } from "@google/genai";
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
-const MODEL = "gemini-3.8-flash";
+// Free models to try, in order. Each free model has its own daily limit,
+// so if one is used up (429), busy (503) or retired (404), the next one is tried.
+// Check the exact names in Google AI Studio's model list.
+const MODELS = ["gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"];
+
+// Problems where trying a different model might help
+const TRY_NEXT = /429|RESOURCE_EXHAUSTED|quota|rate limit|503|UNAVAILABLE|overloaded|high demand|404|not found|is not supported/i;
 
 export const maxDuration = 30;
 
@@ -42,12 +48,12 @@ Reply with this JSON only:
  "reason": "friendly, max 10 words"}`,
 };
 
-// Try the fast settings first. If this model or library version rejects them, retry with plain settings.
-async function askGemini(kind: Kind, image: string, today: string) {
+// Ask one model. Try the fast settings first. If this model rejects those settings, retry once with plain settings.
+async function askGemini(model: string, kind: Kind, image: string, today: string) {
   const contents = [{ inlineData: { mimeType: "image/jpeg", data: image } }, { text: PROMPTS[kind].replace("{TODAY}", today) }];
   try {
     return await ai.models.generateContent({
-      model: MODEL,
+      model,
       contents,
       config: {
         responseMimeType: "application/json",
@@ -57,30 +63,32 @@ async function askGemini(kind: Kind, image: string, today: string) {
       },
     });
   } catch (err) {
-    console.warn("Fast Gemini settings failed, retrying with defaults:", err);
+    // A limit, busy or missing model won't be fixed by plain settings, so don't waste a second request
+    if (TRY_NEXT.test(String(err))) throw err;
+    console.warn(`Fast settings failed on ${model}, retrying with defaults:`, err);
     return await ai.models.generateContent({
-      model: MODEL,
+      model,
       contents,
       config: { responseMimeType: "application/json" },
     });
   }
 }
 
-// If the main model is overloaded (503), try a backup model instead
-const BACKUP_MODEL = "gemini-3.5-flash-lite";
-
+// Go down the list of models until one answers
 async function askWithBackup(kind: Kind, image: string, today: string) {
-  try {
-    return await askGemini(kind, image, today);
-  } catch (err) {
-    if (!/503|UNAVAILABLE|overloaded|high demand/i.test(String(err))) throw err;
-    console.warn("Main model is busy, trying the backup model");
-    return await ai.models.generateContent({
-      model: BACKUP_MODEL,
-      contents: [{ inlineData: { mimeType: "image/jpeg", data: image } }, { text: PROMPTS[kind].replace("{TODAY}", today) }],
-      config: { responseMimeType: "application/json" },
-    });
+  let lastErr: unknown;
+  for (const model of MODELS) {
+    try {
+      const response = await askGemini(model, kind, image, today);
+      console.log(`Answered by ${model}`);
+      return response;
+    } catch (err) {
+      lastErr = err;
+      if (!TRY_NEXT.test(String(err))) throw err; // a different problem, such as a bad key: stop here
+      console.warn(`${model} not available right now, trying the next model`);
+    }
   }
+  throw lastErr; // every model is used up or busy
 }
 
 export async function POST(req: Request) {
@@ -112,13 +120,13 @@ export async function POST(req: Request) {
     let error = "The AI check failed. Please try again.";
     let status = 500;
     if (/429|RESOURCE_EXHAUSTED|quota|rate limit/i.test(detail)) {
-      error = "The AI's free limit was reached. Wait a minute and try again.";
+      error = "All the free AI models are used up for now. Try again later.";
       status = 429;
     } else if (/503|UNAVAILABLE|overloaded|high demand/i.test(detail)) {
       error = "The AI is busy right now. Try again in a moment.";
       status = 503;
     } else if (/404|not found|is not supported/i.test(detail)) {
-      error = "The AI model name isn't available. Check MODEL in route.ts.";
+      error = "The AI model names aren't available. Check MODELS in route.ts.";
     } else if (/API key|API_KEY|401|403|PERMISSION_DENIED/i.test(detail)) {
       error = "The AI key was rejected. Check GEMINI_API_KEY in .env.local.";
     }
