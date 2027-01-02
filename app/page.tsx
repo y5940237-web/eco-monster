@@ -441,7 +441,7 @@ function Home({ userId, onSignOut }: { userId: string; onSignOut: () => void }) 
       }
     } catch (err) {
       console.error(err);
-      setNotice("Couldn't check the photo. Please try again.");
+            setNotice("Couldn't check the photo: " + (err instanceof Error ? err.message : "unknown problem"));
     } finally {
       setBusy(false); // always runs, so the button never stays stuck on "Checking…"
     }
